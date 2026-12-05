@@ -1,8 +1,6 @@
-## Constants fix
+## Minor fix to GitHub Actions
 
-**Bugfix:**
-- Added missing literals to `LPHashTable`
-- Fixed constants definition in `basicMath` to avoid double promotion
-- Updated VSCode settings
+**Improvements:**
+- Updated Codecov test results upload action
   
 See [Changelog](Changelog.md)

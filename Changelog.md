@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.28.3
+
+**Improvements:**
+- Updated Codecov test results upload action
+
 ## v1.28.2
 
 **Bugfix:**
