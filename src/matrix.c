@@ -55,6 +55,7 @@ static uint32_t s_matrixInversed_scratchWords(const matrix_t* lhs);
 static uint32_t s_matrixPseudoInv_scratchWords(const matrix_t* lhs);
 static uint32_t s_matrixDet_scratchWords(const matrix_t* matrix);
 static utilsStatus_t s_matrixInversed_impl(const matrix_t* lhs, matrix_t* result, matrixBuffer_t* buf, s_linSolve_fn solve);
+static uint8_t s_matrixIsFinite(const matrix_t* m);
 static utilsStatus_t s_matrixPseudoInv_impl(matrix_t* lhs, matrix_t* result, matrixBuffer_t* buf, s_linSolve_fn solve);
 static float s_matrixDet_impl(const matrix_t* matrix, matrixBuffer_t* buf, s_factor3_fn factor_lu, s_lupFactor_fn factor_lup);
 
@@ -401,6 +402,84 @@ utilsStatus_t matrixInversedStatic_SPD(const matrix_t* lhs, matrix_t* result) {
 
 #endif /* ADVUTILS_USE_STATIC_ALLOCATION */
 
+/* --------Closed-form SPD inverse 2x2 and 3x3---------- */
+/* only the lower triangle of lhs is read; same acceptance as Cholesky(): all leading principal minors must be positive */
+/* every element of lhs is read before result is written, so result can be the same object as lhs */
+
+utilsStatus_t matrixInversed_SPD2x2(const matrix_t* lhs, matrix_t* result) {
+    ADVUTILS_ASSERT(lhs->rows == 2U);
+    ADVUTILS_ASSERT(lhs->cols == 2U);
+    ADVUTILS_ASSERT(result->rows == 2U);
+    ADVUTILS_ASSERT(result->cols == 2U);
+    utilsStatus_t status = UTILS_STATUS_ERROR;
+    const float a = lhs->data[(0U * 2U) + 0U]; /* lhs(0,0) [0] */
+    const float b = lhs->data[(1U * 2U) + 0U]; /* lhs(1,0) [2] */
+    const float d = lhs->data[(1U * 2U) + 1U]; /* lhs(1,1) [3] */
+    const float det = (a * d) - (b * b);
+
+    /* the comparisons are false also for NaN */
+    if ((a > 0.0f) && (det > 0.0f)) {
+        const float invDet = 1.0f / det;
+        const float offDiag = -b * invDet;
+        result->data[(0U * 2U) + 0U] = d * invDet; /* result(0,0) [0] */
+        result->data[(0U * 2U) + 1U] = offDiag;    /* result(0,1) [1] */
+        result->data[(1U * 2U) + 0U] = offDiag;    /* result(1,0) [2] */
+        result->data[(1U * 2U) + 1U] = a * invDet; /* result(1,1) [3] */
+        if (s_matrixIsFinite(result) != 0U) {
+            status = UTILS_STATUS_SUCCESS;
+        }
+    }
+    if (status != UTILS_STATUS_SUCCESS) {
+        matrixZeros(result);
+    }
+    return status;
+}
+
+utilsStatus_t matrixInversed_SPD3x3(const matrix_t* lhs, matrix_t* result) {
+    ADVUTILS_ASSERT(lhs->rows == 3U);
+    ADVUTILS_ASSERT(lhs->cols == 3U);
+    ADVUTILS_ASSERT(result->rows == 3U);
+    ADVUTILS_ASSERT(result->cols == 3U);
+    utilsStatus_t status = UTILS_STATUS_ERROR;
+    const float a = lhs->data[(0U * 3U) + 0U]; /* lhs(0,0) [0] */
+    const float b = lhs->data[(1U * 3U) + 0U]; /* lhs(1,0) [3] */
+    const float c = lhs->data[(2U * 3U) + 0U]; /* lhs(2,0) [6] */
+    const float d = lhs->data[(1U * 3U) + 1U]; /* lhs(1,1) [4] */
+    const float e = lhs->data[(2U * 3U) + 1U]; /* lhs(2,1) [7] */
+    const float f = lhs->data[(2U * 3U) + 2U]; /* lhs(2,2) [8] */
+
+    /* cofactors of the first row, 2nd leading principal minor and determinant */
+    const float c00 = (d * f) - (e * e);
+    const float c01 = (c * e) - (b * f);
+    const float c02 = (b * e) - (c * d);
+    const float minor2 = (a * d) - (b * b);
+    const float det = (a * c00) + (b * c01) + (c * c02);
+
+    /* the comparisons are false also for NaN */
+    if ((a > 0.0f) && (minor2 > 0.0f) && (det > 0.0f)) {
+        const float invDet = 1.0f / det;
+        const float i01 = c01 * invDet;
+        const float i02 = c02 * invDet;
+        const float i12 = ((b * c) - (a * e)) * invDet;
+        result->data[(0U * 3U) + 0U] = c00 * invDet;                 /* result(0,0) [0] */
+        result->data[(0U * 3U) + 1U] = i01;                          /* result(0,1) [1] */
+        result->data[(0U * 3U) + 2U] = i02;                          /* result(0,2) [2] */
+        result->data[(1U * 3U) + 0U] = i01;                          /* result(1,0) [3] */
+        result->data[(1U * 3U) + 1U] = ((a * f) - (c * c)) * invDet; /* result(1,1) [4] */
+        result->data[(1U * 3U) + 2U] = i12;                          /* result(1,2) [5] */
+        result->data[(2U * 3U) + 0U] = i02;                          /* result(2,0) [6] */
+        result->data[(2U * 3U) + 1U] = i12;                          /* result(2,1) [7] */
+        result->data[(2U * 3U) + 2U] = minor2 * invDet;              /* result(2,2) [8] */
+        if (s_matrixIsFinite(result) != 0U) {
+            status = UTILS_STATUS_SUCCESS;
+        }
+    }
+    if (status != UTILS_STATUS_SUCCESS) {
+        matrixZeros(result);
+    }
+    return status;
+}
+
 /* -----------------Transposed-------------------- */
 void matrixTrans(matrix_t* lhs, matrix_t* result) {
     ADVUTILS_ASSERT(result->rows == lhs->cols);
@@ -526,6 +605,17 @@ utilsStatus_t matrixDelete(matrix_t* matrix) {
 #endif /* ADVUTILS_USE_DYNAMIC_ALLOCATION */
 
 /* Private Functions ---------------------------------------------------------*/
+
+/* returns 1 if every element of the matrix is finite, 0 otherwise */
+static uint8_t s_matrixIsFinite(const matrix_t* m) {
+    uint16_t size = (uint16_t)((uint16_t)m->rows * (uint16_t)m->cols);
+    for (uint16_t i = 0U; i < size; i++) {
+        if (isfinite(m->data[i]) == 0) {
+            return 0U;
+        }
+    }
+    return 1U;
+}
 
 static uint32_t s_matrixInversed_scratchWords(const matrix_t* lhs) { return (uint32_t)(lhs->rows) * (lhs->cols); }
 

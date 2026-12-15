@@ -658,6 +658,104 @@ static void test_matrixInversedStatic_SPD(void** state) {
     assert_float_equal(result.data[15], 0.554849, 1e-5);
 }
 
+static void test_matrixInversed_SPD2x2(void** state) {
+    (void)state; /* unused */
+    matrix_t A, Ai, W;
+    float A_data[4] = {4, 2, 2, 3};
+    float Ai_data[4];
+    float W_data[9];
+    matrixInitStatic(&A, A_data, 2, 2);
+    matrixInitStatic(&Ai, Ai_data, 2, 2);
+    /* Result test: inverse = [3 -2; -2 4] / 8 */
+    assert_int_equal(matrixInversed_SPD2x2(&A, &Ai), UTILS_STATUS_SUCCESS);
+    assert_float_equal(Ai.data[0], 0.375f, 1e-6);
+    assert_float_equal(Ai.data[1], -0.25f, 1e-6);
+    assert_float_equal(Ai.data[2], -0.25f, 1e-6);
+    assert_float_equal(Ai.data[3], 0.5f, 1e-6);
+    /* Only the lower triangle is read */
+    A.data[1] = 100.0f;
+    assert_int_equal(matrixInversed_SPD2x2(&A, &Ai), UTILS_STATUS_SUCCESS);
+    assert_float_equal(Ai.data[1], -0.25f, 1e-6);
+    A.data[1] = 2.0f;
+    /* In place */
+    assert_int_equal(matrixInversed_SPD2x2(&A, &A), UTILS_STATUS_SUCCESS);
+    assert_float_equal(A.data[0], 0.375f, 1e-6);
+    assert_float_equal(A.data[1], -0.25f, 1e-6);
+    assert_float_equal(A.data[2], -0.25f, 1e-6);
+    assert_float_equal(A.data[3], 0.5f, 1e-6);
+
+    /* Check all errors: result set to zero */
+    float bad[4][4] = {{1, 2, 2, 1}, {-1, 0, 0, 1}, {NAN, 0, 0, 1}, {1e-20f, 0, 0, 1e-19f}}; /* indefinite, A(0,0) <= 0, NaN, inverse not finite */
+    for (uint8_t k = 0; k < 4U; k++) {
+        matrixInitStatic(&A, bad[k], 2, 2);
+        Ai.data[0] = 1.0f;
+        assert_int_equal(matrixInversed_SPD2x2(&A, &Ai), UTILS_STATUS_ERROR);
+        assert_float_equal(Ai.data[0], 0.0f, 1e-12);
+        assert_float_equal(Ai.data[3], 0.0f, 1e-12);
+    }
+    /* Wrong sizes, one dimension at a time so that each assert is needed: rows, then columns, for lhs and for result */
+    matrixInitStatic(&W, W_data, 3, 2);
+    expect_assert_failure(matrixInversed_SPD2x2(&W, &Ai));
+    expect_assert_failure(matrixInversed_SPD2x2(&A, &W));
+    matrixInitStatic(&W, W_data, 2, 3);
+    expect_assert_failure(matrixInversed_SPD2x2(&W, &Ai));
+    expect_assert_failure(matrixInversed_SPD2x2(&A, &W));
+}
+
+static void test_matrixInversed_SPD3x3(void** state) {
+    (void)state; /* unused */
+    matrix_t A, Ai, W;
+    float A_data[9] = {4, 2, 1, 2, 5, 3, 1, 3, 6};
+    float Ai_data[9];
+    float W_data[6];
+    /* inverse = [21 -9 1; -9 23 -10; 1 -10 16] / 67 */
+    const float ANS[9] = {21.0f / 67.0f,  -9.0f / 67.0f, 1.0f / 67.0f,   -9.0f / 67.0f, 23.0f / 67.0f,
+                          -10.0f / 67.0f, 1.0f / 67.0f,  -10.0f / 67.0f, 16.0f / 67.0f};
+    matrixInitStatic(&A, A_data, 3, 3);
+    matrixInitStatic(&Ai, Ai_data, 3, 3);
+    /* Result test */
+    assert_int_equal(matrixInversed_SPD3x3(&A, &Ai), UTILS_STATUS_SUCCESS);
+    for (uint8_t i = 0; i < 9U; i++) {
+        assert_float_equal(Ai.data[i], ANS[i], 1e-6);
+    }
+    /* Only the lower triangle is read */
+    A.data[1] = 100.0f;
+    A.data[2] = -100.0f;
+    A.data[5] = 100.0f;
+    assert_int_equal(matrixInversed_SPD3x3(&A, &Ai), UTILS_STATUS_SUCCESS);
+    for (uint8_t i = 0; i < 9U; i++) {
+        assert_float_equal(Ai.data[i], ANS[i], 1e-6);
+    }
+    /* In place */
+    assert_int_equal(matrixInversed_SPD3x3(&A, &A), UTILS_STATUS_SUCCESS);
+    for (uint8_t i = 0; i < 9U; i++) {
+        assert_float_equal(A.data[i], ANS[i], 1e-6);
+    }
+
+    /* Check all errors: result set to zero */
+    float bad[5][9] = {
+        {-1, 0, 0, 0, 1, 0, 0, 0, 1},              /* A(0,0) <= 0 */
+        {1, 2, 0, 2, 1, 0, 0, 0, 1},               /* 2nd leading minor <= 0 */
+        {2, 1, 1, 1, 2, 1, 1, 1, -1},              /* determinant <= 0 */
+        {NAN, 0, 0, 0, 1, 0, 0, 0, 1},             /* NaN */
+        {1e-13f, 0, 0, 0, 1e-13f, 0, 0, 0, 1e-13f} /* inverse not finite */
+    };
+    for (uint8_t k = 0; k < 5U; k++) {
+        matrixInitStatic(&A, bad[k], 3, 3);
+        Ai.data[0] = 1.0f;
+        assert_int_equal(matrixInversed_SPD3x3(&A, &Ai), UTILS_STATUS_ERROR);
+        assert_float_equal(Ai.data[0], 0.0f, 1e-12);
+        assert_float_equal(Ai.data[8], 0.0f, 1e-12);
+    }
+    /* Wrong sizes, one dimension at a time so that each assert is needed: rows, then columns, for lhs and for result */
+    matrixInitStatic(&W, W_data, 2, 3);
+    expect_assert_failure(matrixInversed_SPD3x3(&W, &Ai));
+    expect_assert_failure(matrixInversed_SPD3x3(&A, &W));
+    matrixInitStatic(&W, W_data, 3, 2);
+    expect_assert_failure(matrixInversed_SPD3x3(&W, &Ai));
+    expect_assert_failure(matrixInversed_SPD3x3(&A, &W));
+}
+
 static void test_matrixPseudoInvStatic(void** state) {
     (void)state; /* unused */
     matrix_t matrix, result;
@@ -691,6 +789,8 @@ int main(void) {
         cmocka_unit_test(test_matrixInversedStatic),
         cmocka_unit_test(test_matrixInversedStatic_rob),
         cmocka_unit_test(test_matrixInversedStatic_SPD),
+        cmocka_unit_test(test_matrixInversed_SPD2x2),
+        cmocka_unit_test(test_matrixInversed_SPD3x3),
         cmocka_unit_test(test_matrixPseudoInvStatic),
         cmocka_unit_test(test_matrixIdentity),
         cmocka_unit_test(test_matrixZeros),

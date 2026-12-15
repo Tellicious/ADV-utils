@@ -288,6 +288,34 @@ utilsStatus_t matrixInversedStatic_SPD(const matrix_t* lhs, matrix_t* result);
 #endif /* ADVUTILS_USE_STATIC_ALLOCATION */
 
 /**
+ * \brief           Closed-form inversion of a 2x2 symmetric positive-definite matrix
+ *
+ * \param[in]       lhs: pointer to left-hand side matrix object [2 x 2] (only the lower triangle is read)
+ * \param[out]      result: pointer to result matrix object [2 x 2]; it can be the same object as lhs (in place). Set to zeros on error
+ *
+ * \attention       Same acceptance as matrixInversed_SPD(): all leading principal minors must be positive. No scratch memory and no
+ *                  square root, so it is available with both dynamic and static allocation
+ *
+ * \retval          UTILS_STATUS_SUCCESS if the inverse is computed
+ * \retval          UTILS_STATUS_ERROR if the matrix is not positive-definite (also for NaN inputs), or if the computed inverse is non-finite (NaN/Inf)
+ */
+utilsStatus_t matrixInversed_SPD2x2(const matrix_t* lhs, matrix_t* result);
+
+/**
+ * \brief           Closed-form inversion of a 3x3 symmetric positive-definite matrix (adjugate / determinant)
+ *
+ * \param[in]       lhs: pointer to left-hand side matrix object [3 x 3] (only the lower triangle is read)
+ * \param[out]      result: pointer to result matrix object [3 x 3]; it can be the same object as lhs (in place). Set to zeros on error
+ *
+ * \attention       Same acceptance as matrixInversed_SPD(): all leading principal minors must be positive. No scratch memory and no
+ *                  square root, so it is available with both dynamic and static allocation
+ *
+ * \retval          UTILS_STATUS_SUCCESS if the inverse is computed
+ * \retval          UTILS_STATUS_ERROR if the matrix is not positive-definite (also for NaN inputs), or if the computed inverse is non-finite (NaN/Inf)
+ */
+utilsStatus_t matrixInversed_SPD3x3(const matrix_t* lhs, matrix_t* result);
+
+/**
  * \brief           Matrix transposition
  *
  * \param[in]       lhs: pointer to left-hand side matrix object
