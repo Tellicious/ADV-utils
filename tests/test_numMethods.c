@@ -793,8 +793,12 @@ static void test_DARE(void** state) {
     assert_float_equal(result.data[3], 4.613134f, 1e-5);
 }
 
+/* Signature shared by all the Gauss-Newton calibration variants */
+typedef utilsStatus_t (*gnCal_fn)(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
+
 static void test_GaussNewton_Sens_Cal_9(void** state) {
     (void)state; /* unused */
+    const gnCal_fn variants[] = {GaussNewton_Sens_Cal_9, GaussNewton_Sens_Cal_9Static, GaussNewton_Sens_Cal_9_Normal, GaussNewton_Sens_Cal_9_NormalStatic};
     matrix_t Data, Data2, X0, result;
     float Data_data[] = {0.207943,  0.176336,  -10.472851, -0.032664, -9.691158, -0.525727,  9.739063,  0.100049,  -0.033633,  -0.014726, 9.848834,  -0.441255,
                          -9.848631, 0.111619,  -0.447592,  -0.817354, 1.245916,  -10.409218, -0.954637, -0.850694, -10.362207, 1.181917,  -0.940953, -10.381795,
@@ -806,75 +810,59 @@ static void test_GaussNewton_Sens_Cal_9(void** state) {
     matrixInitStatic(&Data, Data_data, 20, 3);
     matrixInitStatic(&X0, X0_data, 9, 1);
     matrixInitStatic(&result, result_data, 9, 1);
-    /* Result test */
-    assert_int_equal(GaussNewton_Sens_Cal_9(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.045825f, 1e-5);
-    assert_float_equal(result.data[1], 0.078952f, 1e-5);
-    assert_float_equal(result.data[2], -0.586952f, 1e-5);
-    assert_float_equal(result.data[3], 1.000657f, 1e-5);
-    assert_float_equal(result.data[4], 0.000065f, 1e-5);
-    assert_float_equal(result.data[5], 0.000919f, 1e-5);
-    assert_float_equal(result.data[6], 1.003975f, 1e-5);
-    assert_float_equal(result.data[7], 0.002118f, 1e-5);
-    assert_float_equal(result.data[8], 0.991289f, 1e-5);
-    matrixZeros(&result);
-    assert_int_equal(GaussNewton_Sens_Cal_9Static(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.045825f, 1e-5);
-    assert_float_equal(result.data[1], 0.078952f, 1e-5);
-    assert_float_equal(result.data[2], -0.586952f, 1e-5);
-    assert_float_equal(result.data[3], 1.000657f, 1e-5);
-    assert_float_equal(result.data[4], 0.000065f, 1e-5);
-    assert_float_equal(result.data[5], 0.000919f, 1e-5);
-    assert_float_equal(result.data[6], 1.003975f, 1e-5);
-    assert_float_equal(result.data[7], 0.002118f, 1e-5);
-    assert_float_equal(result.data[8], 0.991289f, 1e-5);
-    matrixZeros(&result);
-
-    /* Check without X0 and without radius*/
-    assert_int_equal(GaussNewton_Sens_Cal_9(&Data, 0, NULL, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.045825f, 1e-5);
-    assert_float_equal(result.data[1], 0.078952f, 1e-5);
-    assert_float_equal(result.data[2], -0.586952f, 1e-5);
-    assert_float_equal(result.data[3], 1.092682, 1e-5);
-    assert_float_equal(result.data[4], 0.000065f, 1e-5);
-    assert_float_equal(result.data[5], 0.001003f, 1e-5);
-    assert_float_equal(result.data[6], 1.096306f, 1e-5);
-    assert_float_equal(result.data[7], 0.002313f, 1e-5);
-    assert_float_equal(result.data[8], 1.082453f, 1e-5);
-    matrixZeros(&result);
-    assert_int_equal(GaussNewton_Sens_Cal_9Static(&Data, 0, NULL, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.045825f, 1e-5);
-    assert_float_equal(result.data[1], 0.078952f, 1e-5);
-    assert_float_equal(result.data[2], -0.586952f, 1e-5);
-    assert_float_equal(result.data[3], 1.092682, 1e-5);
-    assert_float_equal(result.data[4], 0.000065f, 1e-5);
-    assert_float_equal(result.data[5], 0.001003f, 1e-5);
-    assert_float_equal(result.data[6], 1.096306f, 1e-5);
-    assert_float_equal(result.data[7], 0.002313f, 1e-5);
-    assert_float_equal(result.data[8], 1.082453f, 1e-5);
-    matrixZeros(&result);
-
-    /* Check all errors*/
-    allocFail = 1;
-    assert_int_equal(GaussNewton_Sens_Cal_9(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    allocFail = 0;
-    assert_int_equal(GaussNewton_Sens_Cal_9(&Data, 9.81, &X0, 2, 1e-6, &result), UTILS_STATUS_TIMEOUT);
-    assert_int_equal(GaussNewton_Sens_Cal_9Static(&Data, 9.81, &X0, 2, 1e-6, &result), UTILS_STATUS_TIMEOUT);
-    Data.rows = 8;
-    assert_int_equal(GaussNewton_Sens_Cal_9(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    assert_int_equal(GaussNewton_Sens_Cal_9Static(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    Data.rows = 20;
-    Data.cols = 2;
-    assert_int_equal(GaussNewton_Sens_Cal_9(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    assert_int_equal(GaussNewton_Sens_Cal_9Static(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
     float Data_data2[] = {1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0};
     matrixInitStatic(&Data2, Data_data2, 9, 3);
-    assert_int_equal(GaussNewton_Sens_Cal_9(&Data2, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    assert_int_equal(GaussNewton_Sens_Cal_9Static(&Data2, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+
+    /* Allocation failure: dynamic variants only */
+    allocFail = 1;
+    assert_int_equal(GaussNewton_Sens_Cal_9(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+    assert_int_equal(GaussNewton_Sens_Cal_9_Normal(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+    allocFail = 0;
+
+    /* Every check below runs on each variant: QR and Cholesky, dynamic and static */
+    for (uint8_t v = 0U; v < 4U; v++) {
+        Data.rows = 20; /* the error checks below change these */
+        Data.cols = 3;
+        /* Result test */
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
+        assert_float_equal(result.data[0], -0.045825f, 1e-5);
+        assert_float_equal(result.data[1], 0.078952f, 1e-5);
+        assert_float_equal(result.data[2], -0.586952f, 1e-5);
+        assert_float_equal(result.data[3], 1.000657f, 1e-5);
+        assert_float_equal(result.data[4], 0.000065f, 1e-5);
+        assert_float_equal(result.data[5], 0.000919f, 1e-5);
+        assert_float_equal(result.data[6], 1.003975f, 1e-5);
+        assert_float_equal(result.data[7], 0.002118f, 1e-5);
+        assert_float_equal(result.data[8], 0.991289f, 1e-5);
+        matrixZeros(&result);
+
+        /* Check without X0 and without radius*/
+        assert_int_equal(variants[v](&Data, 0, NULL, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
+        assert_float_equal(result.data[0], -0.045825f, 1e-5);
+        assert_float_equal(result.data[1], 0.078952f, 1e-5);
+        assert_float_equal(result.data[2], -0.586952f, 1e-5);
+        assert_float_equal(result.data[3], 1.092682, 1e-5);
+        assert_float_equal(result.data[4], 0.000065f, 1e-5);
+        assert_float_equal(result.data[5], 0.001003f, 1e-5);
+        assert_float_equal(result.data[6], 1.096306f, 1e-5);
+        assert_float_equal(result.data[7], 0.002313f, 1e-5);
+        assert_float_equal(result.data[8], 1.082453f, 1e-5);
+        matrixZeros(&result);
+
+        /* Check all errors*/
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 2, 1e-6, &result), UTILS_STATUS_TIMEOUT);
+        Data.rows = 8;
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+        Data.rows = 20;
+        Data.cols = 2;
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+        assert_int_equal(variants[v](&Data2, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+    }
 }
 
 static void test_GaussNewton_Sens_Cal_6(void** state) {
     (void)state; /* unused */
+    const gnCal_fn variants[] = {GaussNewton_Sens_Cal_6, GaussNewton_Sens_Cal_6Static, GaussNewton_Sens_Cal_6_Normal, GaussNewton_Sens_Cal_6_NormalStatic};
     matrix_t Data, Data2, X0, result;
     float Data_data[] = {0.207943,  0.176336,  -10.472851, -0.032664, -9.691158, -0.525727,  9.739063,  0.100049,  -0.033633,  -0.014726, 9.848834,  -0.441255,
                          -9.848631, 0.111619,  -0.447592,  -0.817354, 1.245916,  -10.409218, -0.954637, -0.850694, -10.362207, 1.181917,  -0.940953, -10.381795,
@@ -886,59 +874,48 @@ static void test_GaussNewton_Sens_Cal_6(void** state) {
     matrixInitStatic(&Data, Data_data, 20, 3);
     matrixInitStatic(&X0, X0_data, 6, 1);
     matrixInitStatic(&result, result_data, 6, 1);
-    /* Result test */
-    assert_int_equal(GaussNewton_Sens_Cal_6(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.043898f, 1e-5);
-    assert_float_equal(result.data[1], 0.081555f, 1e-5);
-    assert_float_equal(result.data[2], -0.586624f, 1e-5);
-    assert_float_equal(result.data[3], 1.000679f, 1e-5);
-    assert_float_equal(result.data[4], 1.004023f, 1e-5);
-    assert_float_equal(result.data[5], 0.991293f, 1e-5);
-    matrixZeros(&result);
-    assert_int_equal(GaussNewton_Sens_Cal_6Static(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.043898f, 1e-5);
-    assert_float_equal(result.data[1], 0.081555f, 1e-5);
-    assert_float_equal(result.data[2], -0.586624f, 1e-5);
-    assert_float_equal(result.data[3], 1.000679f, 1e-5);
-    assert_float_equal(result.data[4], 1.004023f, 1e-5);
-    assert_float_equal(result.data[5], 0.991293f, 1e-5);
-    matrixZeros(&result);
-
-    /* Check without X0 and without radius*/
-    assert_int_equal(GaussNewton_Sens_Cal_6(&Data, 0, NULL, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.043898f, 1e-5);
-    assert_float_equal(result.data[1], 0.081555f, 1e-5);
-    assert_float_equal(result.data[2], -0.586624f, 1e-5);
-    assert_float_equal(result.data[3], 1.092707f, 1e-5);
-    assert_float_equal(result.data[4], 1.096358f, 1e-5);
-    assert_float_equal(result.data[5], 1.082458f, 1e-5);
-    matrixZeros(&result);
-    assert_int_equal(GaussNewton_Sens_Cal_6Static(&Data, 0, NULL, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
-    assert_float_equal(result.data[0], -0.043898f, 1e-5);
-    assert_float_equal(result.data[1], 0.081555f, 1e-5);
-    assert_float_equal(result.data[2], -0.586624f, 1e-5);
-    assert_float_equal(result.data[3], 1.092707f, 1e-5);
-    assert_float_equal(result.data[4], 1.096358f, 1e-5);
-    assert_float_equal(result.data[5], 1.082458f, 1e-5);
-    matrixZeros(&result);
-
-    /* Check all errors*/
-    allocFail = 1;
-    assert_int_equal(GaussNewton_Sens_Cal_6(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    allocFail = 0;
-    assert_int_equal(GaussNewton_Sens_Cal_6(&Data, 9.81, &X0, 2, 1e-6, &result), UTILS_STATUS_TIMEOUT);
-    assert_int_equal(GaussNewton_Sens_Cal_6Static(&Data, 9.81, &X0, 2, 1e-6, &result), UTILS_STATUS_TIMEOUT);
-    Data.rows = 5;
-    assert_int_equal(GaussNewton_Sens_Cal_6(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    assert_int_equal(GaussNewton_Sens_Cal_6Static(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    Data.rows = 20;
-    Data.cols = 2;
-    assert_int_equal(GaussNewton_Sens_Cal_6(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    assert_int_equal(GaussNewton_Sens_Cal_6Static(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
     float Data_data2[] = {1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0};
     matrixInitStatic(&Data2, Data_data2, 9, 3);
-    assert_int_equal(GaussNewton_Sens_Cal_6(&Data2, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
-    assert_int_equal(GaussNewton_Sens_Cal_6Static(&Data2, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+
+    /* Allocation failure: dynamic variants only */
+    allocFail = 1;
+    assert_int_equal(GaussNewton_Sens_Cal_6(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+    assert_int_equal(GaussNewton_Sens_Cal_6_Normal(&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+    allocFail = 0;
+
+    /* Every check below runs on each variant: QR and Cholesky, dynamic and static */
+    for (uint8_t v = 0U; v < 4U; v++) {
+        Data.rows = 20; /* the error checks below change these */
+        Data.cols = 3;
+        /* Result test */
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
+        assert_float_equal(result.data[0], -0.043898f, 1e-5);
+        assert_float_equal(result.data[1], 0.081555f, 1e-5);
+        assert_float_equal(result.data[2], -0.586624f, 1e-5);
+        assert_float_equal(result.data[3], 1.000679f, 1e-5);
+        assert_float_equal(result.data[4], 1.004023f, 1e-5);
+        assert_float_equal(result.data[5], 0.991293f, 1e-5);
+        matrixZeros(&result);
+
+        /* Check without X0 and without radius*/
+        assert_int_equal(variants[v](&Data, 0, NULL, 600, 1e-6, &result), UTILS_STATUS_SUCCESS);
+        assert_float_equal(result.data[0], -0.043898f, 1e-5);
+        assert_float_equal(result.data[1], 0.081555f, 1e-5);
+        assert_float_equal(result.data[2], -0.586624f, 1e-5);
+        assert_float_equal(result.data[3], 1.092707f, 1e-5);
+        assert_float_equal(result.data[4], 1.096358f, 1e-5);
+        assert_float_equal(result.data[5], 1.082458f, 1e-5);
+        matrixZeros(&result);
+
+        /* Check all errors*/
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 2, 1e-6, &result), UTILS_STATUS_TIMEOUT);
+        Data.rows = 5;
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+        Data.rows = 20;
+        Data.cols = 2;
+        assert_int_equal(variants[v](&Data, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+        assert_int_equal(variants[v](&Data2, 9.81, &X0, 600, 1e-6, &result), UTILS_STATUS_ERROR);
+    }
 }
 
 int main(void) {

@@ -45,7 +45,15 @@
 #include "math.h"
 
 /* Private Typedefs ----------------------------------------------------------*/
-typedef utilsStatus_t (*s_linSolveQR_fn)(const matrix_t*, const matrix_t*, matrix_t*);
+/* Buffer-based linear solver: scratch is carved from the caller's buffer (s_LinSolveQR_impl, s_LinSolveCholesky_impl) */
+typedef utilsStatus_t (*s_linSolveBuf_fn)(const matrix_t*, const matrix_t*, matrix_t*, matrixBuffer_t*);
+
+/* Linear system solved at each Gauss-Newton step */
+typedef enum {
+    S_GN_FULL_JACOBIAN,   /* Jr * delta = res, [n x p], solved with QR */
+    S_GN_NORMAL_EQUATIONS /* (J'J) * delta = J'r, [p x p], accumulated sample by sample and solved with Cholesky */
+} s_gnForm_t;
+
 typedef utilsStatus_t (*s_inverse_fn)(const matrix_t*, matrix_t*);
 
 /* Private Function Prototypes -----------------------------------------------*/
@@ -58,8 +66,8 @@ static uint32_t s_LinSolveGauss_scratchBufWords(const matrix_t* A, const matrix_
 static uint32_t s_LinSolveCholesky_scratchBufWords(const matrix_t* A, const matrix_t* B);
 static uint32_t s_LinSolveQR_scratchBufWords(const matrix_t* A, const matrix_t* B);
 static uint32_t s_DARE_scratchBufWords(const matrix_t* A, const matrix_t* B, const matrix_t* R);
-static uint32_t s_GaussNewton_Sens_Cal_9_scratchBufWords(const matrix_t* Data);
-static uint32_t s_GaussNewton_Sens_Cal_6_scratchBufWords(const matrix_t* Data);
+static uint32_t s_GaussNewton_Sens_Cal_9_scratchBufWords(const matrix_t* Data, s_gnForm_t form);
+static uint32_t s_GaussNewton_Sens_Cal_6_scratchBufWords(const matrix_t* Data, s_gnForm_t form);
 static utilsStatus_t s_LU_Cormen_impl(const matrix_t* A, matrix_t* L, matrix_t* U, matrixBuffer_t* buf);
 static int8_t s_LUP_Cormen_impl(const matrix_t* A, matrix_t* L, matrix_t* U, matrix_t* P, matrixBuffer_t* buf);
 static utilsStatus_t s_QR_Householder_impl(const matrix_t* A, matrix_t* Q, matrix_t* R, matrixBuffer_t* buf);
@@ -71,9 +79,9 @@ static utilsStatus_t s_LinSolveQR_impl(const matrix_t* A, const matrix_t* B, mat
 static utilsStatus_t s_DARE_impl(const matrix_t* A, const matrix_t* B, const matrix_t* Q, const matrix_t* R, uint16_t nmax, float tol, matrix_t* result,
                                  matrixBuffer_t* buf, s_inverse_fn inverse);
 static utilsStatus_t s_GaussNewton_Sens_Cal_9_impl(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result,
-                                                   matrixBuffer_t* buf, s_linSolveQR_fn linSolve);
+                                                   matrixBuffer_t* buf, s_gnForm_t form, s_linSolveBuf_fn solve);
 static utilsStatus_t s_GaussNewton_Sens_Cal_6_impl(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result,
-                                                   matrixBuffer_t* buf, s_linSolveQR_fn linSolve);
+                                                   matrixBuffer_t* buf, s_gnForm_t form, s_linSolveBuf_fn solve);
 
 /* ---------------------Is Matrix finite------------------------ */
 /* returns 1 if every element of the matrix is finite, 0 otherwise */
@@ -441,10 +449,23 @@ utilsStatus_t DARE(const matrix_t* A, const matrix_t* B, const matrix_t* Q, cons
 
 utilsStatus_t GaussNewton_Sens_Cal_9(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
     matrixBuffer_t buf;
-    if (matrixBufferAllocate(&buf, s_GaussNewton_Sens_Cal_9_scratchBufWords(Data)) == UTILS_STATUS_ERROR) {
+    if (matrixBufferAllocate(&buf, s_GaussNewton_Sens_Cal_9_scratchBufWords(Data, S_GN_FULL_JACOBIAN)) == UTILS_STATUS_ERROR) {
         return UTILS_STATUS_ERROR;
     }
-    utilsStatus_t status = s_GaussNewton_Sens_Cal_9_impl(Data, k, X0, nmax, tol, result, &buf, &LinSolveQR);
+    utilsStatus_t status = s_GaussNewton_Sens_Cal_9_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_FULL_JACOBIAN, &s_LinSolveQR_impl);
+    ADVUTILS_FREE(buf.base);
+    return status;
+}
+
+/* ------Gauss-Newton sensors calibration with 9 parameters, normal equations------- */
+/* same as GaussNewton_Sens_Cal_9(), but each step solves the 9x9 normal equations with Cholesky: fixed scratch, no QR */
+
+utilsStatus_t GaussNewton_Sens_Cal_9_Normal(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
+    matrixBuffer_t buf;
+    if (matrixBufferAllocate(&buf, s_GaussNewton_Sens_Cal_9_scratchBufWords(Data, S_GN_NORMAL_EQUATIONS)) == UTILS_STATUS_ERROR) {
+        return UTILS_STATUS_ERROR;
+    }
+    utilsStatus_t status = s_GaussNewton_Sens_Cal_9_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_NORMAL_EQUATIONS, &s_LinSolveCholesky_impl);
     ADVUTILS_FREE(buf.base);
     return status;
 }
@@ -462,10 +483,23 @@ utilsStatus_t GaussNewton_Sens_Cal_9(const matrix_t* Data, float k, const matrix
 
 utilsStatus_t GaussNewton_Sens_Cal_6(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
     matrixBuffer_t buf;
-    if (matrixBufferAllocate(&buf, s_GaussNewton_Sens_Cal_6_scratchBufWords(Data)) == UTILS_STATUS_ERROR) {
+    if (matrixBufferAllocate(&buf, s_GaussNewton_Sens_Cal_6_scratchBufWords(Data, S_GN_FULL_JACOBIAN)) == UTILS_STATUS_ERROR) {
         return UTILS_STATUS_ERROR;
     }
-    utilsStatus_t status = s_GaussNewton_Sens_Cal_6_impl(Data, k, X0, nmax, tol, result, &buf, &LinSolveQR);
+    utilsStatus_t status = s_GaussNewton_Sens_Cal_6_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_FULL_JACOBIAN, &s_LinSolveQR_impl);
+    ADVUTILS_FREE(buf.base);
+    return status;
+}
+
+/* ------Gauss-Newton sensors calibration with 6 parameters, normal equations------- */
+/* same as GaussNewton_Sens_Cal_6(), but each step solves the 6x6 normal equations with Cholesky: fixed scratch, no QR */
+
+utilsStatus_t GaussNewton_Sens_Cal_6_Normal(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
+    matrixBuffer_t buf;
+    if (matrixBufferAllocate(&buf, s_GaussNewton_Sens_Cal_6_scratchBufWords(Data, S_GN_NORMAL_EQUATIONS)) == UTILS_STATUS_ERROR) {
+        return UTILS_STATUS_ERROR;
+    }
+    utilsStatus_t status = s_GaussNewton_Sens_Cal_6_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_NORMAL_EQUATIONS, &s_LinSolveCholesky_impl);
     ADVUTILS_FREE(buf.base);
     return status;
 }
@@ -626,10 +660,21 @@ utilsStatus_t DAREStatic(const matrix_t* A, const matrix_t* B, const matrix_t* Q
 
 utilsStatus_t GaussNewton_Sens_Cal_9Static(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
 
-    uint16_t words = s_GaussNewton_Sens_Cal_9_scratchBufWords(Data);
+    uint32_t words = s_GaussNewton_Sens_Cal_9_scratchBufWords(Data, S_GN_FULL_JACOBIAN);
     float base[words];
     matrixBuffer_t buf = {base, words, 0};
-    return s_GaussNewton_Sens_Cal_9_impl(Data, k, X0, nmax, tol, result, &buf, &LinSolveQRStatic);
+    return s_GaussNewton_Sens_Cal_9_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_FULL_JACOBIAN, &s_LinSolveQR_impl);
+}
+
+/* ------Gauss-Newton sensors calibration with 9 parameters, normal equations------- */
+/* same as GaussNewton_Sens_Cal_9Static(), but each step solves the 9x9 normal equations with Cholesky: fixed scratch, no QR */
+
+utilsStatus_t GaussNewton_Sens_Cal_9_NormalStatic(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
+
+    uint32_t words = s_GaussNewton_Sens_Cal_9_scratchBufWords(Data, S_GN_NORMAL_EQUATIONS);
+    float base[words];
+    matrixBuffer_t buf = {base, words, 0};
+    return s_GaussNewton_Sens_Cal_9_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_NORMAL_EQUATIONS, &s_LinSolveCholesky_impl);
 }
 
 /* ------------Gauss-Newton sensors calibration with 6 parameters--------------- */
@@ -645,10 +690,21 @@ utilsStatus_t GaussNewton_Sens_Cal_9Static(const matrix_t* Data, float k, const 
 
 utilsStatus_t GaussNewton_Sens_Cal_6Static(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
 
-    uint16_t words = s_GaussNewton_Sens_Cal_6_scratchBufWords(Data);
+    uint32_t words = s_GaussNewton_Sens_Cal_6_scratchBufWords(Data, S_GN_FULL_JACOBIAN);
     float base[words];
     matrixBuffer_t buf = {base, words, 0};
-    return s_GaussNewton_Sens_Cal_6_impl(Data, k, X0, nmax, tol, result, &buf, &LinSolveQRStatic);
+    return s_GaussNewton_Sens_Cal_6_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_FULL_JACOBIAN, &s_LinSolveQR_impl);
+}
+
+/* ------Gauss-Newton sensors calibration with 6 parameters, normal equations------- */
+/* same as GaussNewton_Sens_Cal_6Static(), but each step solves the 6x6 normal equations with Cholesky: fixed scratch, no QR */
+
+utilsStatus_t GaussNewton_Sens_Cal_6_NormalStatic(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result) {
+
+    uint32_t words = s_GaussNewton_Sens_Cal_6_scratchBufWords(Data, S_GN_NORMAL_EQUATIONS);
+    float base[words];
+    matrixBuffer_t buf = {base, words, 0};
+    return s_GaussNewton_Sens_Cal_6_impl(Data, k, X0, nmax, tol, result, &buf, S_GN_NORMAL_EQUATIONS, &s_LinSolveCholesky_impl);
 }
 
 #endif /* ADVUTILS_USE_STATIC_ALLOCATION */
@@ -690,12 +746,32 @@ static uint32_t s_DARE_scratchBufWords(const matrix_t* A, const matrix_t* B, con
            + ((uint32_t)(R->rows) * (R->cols)) + ((uint32_t)(A->rows) * (A->cols)) + ((uint32_t)(A->rows) * (A->cols));
 }
 
-static uint32_t s_GaussNewton_Sens_Cal_9_scratchBufWords(const matrix_t* Data) {
-    return ((uint32_t)(Data->rows) * (uint32_t)9U) + (uint32_t)(Data->rows) + (uint32_t)9U;
+static uint32_t s_GaussNewton_Sens_Cal_9_scratchBufWords(const matrix_t* Data, s_gnForm_t form) {
+    /* lhs (Jr or J'J), rhs (res or J'r) and delta, plus what the solver carves at every iteration */
+    const uint8_t sysRows = (form == S_GN_NORMAL_EQUATIONS) ? 9U : Data->rows;
+    const matrix_t lhs = {NULL, sysRows, 9U};
+    const matrix_t rhs = {NULL, sysRows, 1U};
+    uint32_t words = ((uint32_t)sysRows * (uint32_t)9U) + (uint32_t)sysRows + (uint32_t)9U;
+    if (form == S_GN_NORMAL_EQUATIONS) {
+        words += s_LinSolveCholesky_scratchBufWords(&lhs, &rhs);
+    } else {
+        words += s_LinSolveQR_scratchBufWords(&lhs, &rhs);
+    }
+    return words;
 }
 
-static uint32_t s_GaussNewton_Sens_Cal_6_scratchBufWords(const matrix_t* Data) {
-    return ((uint32_t)(Data->rows) * (uint32_t)6U) + (uint32_t)(Data->rows) + (uint32_t)6U;
+static uint32_t s_GaussNewton_Sens_Cal_6_scratchBufWords(const matrix_t* Data, s_gnForm_t form) {
+    /* lhs (Jr or J'J), rhs (res or J'r) and delta, plus what the solver carves at every iteration */
+    const uint8_t sysRows = (form == S_GN_NORMAL_EQUATIONS) ? 6U : Data->rows;
+    const matrix_t lhs = {NULL, sysRows, 6U};
+    const matrix_t rhs = {NULL, sysRows, 1U};
+    uint32_t words = ((uint32_t)sysRows * (uint32_t)6U) + (uint32_t)sysRows + (uint32_t)6U;
+    if (form == S_GN_NORMAL_EQUATIONS) {
+        words += s_LinSolveCholesky_scratchBufWords(&lhs, &rhs);
+    } else {
+        words += s_LinSolveQR_scratchBufWords(&lhs, &rhs);
+    }
+    return words;
 }
 
 /**
@@ -1241,21 +1317,22 @@ static utilsStatus_t s_DARE_impl(const matrix_t* A, const matrix_t* B, const mat
  * \param[in]       nmax: see GaussNewton_Sens_Cal_9()
  * \param[in]       tol: see GaussNewton_Sens_Cal_9()
  * \param[out]      result: pointer to result matrix object
- * \param[in]       Jr: pre-initialized scratch matrix, size [Data->rows x 9]
- * \param[in]       res: pre-initialized scratch matrix, size [Data->rows x 1]
- * \param[in]       delta: pre-initialized scratch matrix, size [9 x 1]
- * \param[in]       linSolve: pointer to the linear-solve routine to use (dynamic or static variant)
+ * \param[in]       buf: scratch buffer of s_GaussNewton_Sens_Cal_9_scratchBufWords() floats (linear system, delta and solver scratch)
+ * \param[in]       form: S_GN_FULL_JACOBIAN builds Jr [Data->rows x 9] and res; S_GN_NORMAL_EQUATIONS accumulates J'J [9 x 9] and J'r
+ * \param[in]       solve: buffer-based solver matching form (s_LinSolveQR_impl or s_LinSolveCholesky_impl)
  *
  * \return          utilsStatus_t as returned by GaussNewton_Sens_Cal_9()
  */
 static utilsStatus_t s_GaussNewton_Sens_Cal_9_impl(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result,
-                                                   matrixBuffer_t* buf, s_linSolveQR_fn linSolve) {
-    matrix_t Jr;
-    matrix_t res;
+                                                   matrixBuffer_t* buf, s_gnForm_t form, s_linSolveBuf_fn solve) {
+    const uint8_t sysRows = (form == S_GN_NORMAL_EQUATIONS) ? 9U : Data->rows;
+    matrix_t lhs; /* Jr [Data->rows x 9], or J'J [9 x 9] */
+    matrix_t rhs; /* res [Data->rows x 1], or J'r [9 x 1] */
     matrix_t delta;
-    matrixInitInBuffer(&Jr, buf, Data->rows, 9);
-    matrixInitInBuffer(&res, buf, Data->rows, 1);
+    matrixInitInBuffer(&lhs, buf, sysRows, 9);
+    matrixInitInBuffer(&rhs, buf, sysRows, 1);
     matrixInitInBuffer(&delta, buf, 9, 1);
+    const uint32_t solveMark = buf->used; /* the solver scratch is carved from here at every iteration */
 
     float k2;
     if ((Data->rows < 9U) || (Data->cols != 3U)) {
@@ -1300,6 +1377,10 @@ static utilsStatus_t s_GaussNewton_Sens_Cal_9_impl(const matrix_t* Data, float k
 
     /* Perform best-fit algorithm */
     for (uint16_t n_iter = 0; n_iter < nmax; n_iter++) {
+        if (form == S_GN_NORMAL_EQUATIONS) {
+            matrixZeros(&lhs);
+            matrixZeros(&rhs);
+        }
         for (uint8_t i = 0; i < Data->rows; i++) {
             float d1 = ELEMP(Data, i, 0) - ELEMP(result, 0, 0);
             float d2 = ELEMP(Data, i, 1) - ELEMP(result, 1, 0);
@@ -1307,21 +1388,38 @@ static utilsStatus_t s_GaussNewton_Sens_Cal_9_impl(const matrix_t* Data, float k
             float rx1 = -2.0f * ((ELEMP(result, 3, 0) * d1) + (ELEMP(result, 4, 0) * d2) + (ELEMP(result, 5, 0) * d3));
             float rx2 = -2.0f * ((ELEMP(result, 4, 0) * d1) + (ELEMP(result, 6, 0) * d2) + (ELEMP(result, 7, 0) * d3));
             float rx3 = -2.0f * ((ELEMP(result, 5, 0) * d1) + (ELEMP(result, 7, 0) * d2) + (ELEMP(result, 8, 0) * d3));
-            ELEM(Jr, i, 0) = (ELEMP(result, 3, 0) * rx1) + (ELEMP(result, 4, 0) * rx2) + (ELEMP(result, 5, 0) * rx3);
-            ELEM(Jr, i, 1) = (ELEMP(result, 4, 0) * rx1) + (ELEMP(result, 6, 0) * rx2) + (ELEMP(result, 7, 0) * rx3);
-            ELEM(Jr, i, 2) = (ELEMP(result, 5, 0) * rx1) + (ELEMP(result, 7, 0) * rx2) + (ELEMP(result, 8, 0) * rx3);
-            ELEM(Jr, i, 3) = -d1 * rx1;
-            ELEM(Jr, i, 4) = (-d2 * rx1) - (d1 * rx2);
-            ELEM(Jr, i, 5) = (-d3 * rx1) - (d1 * rx3);
-            ELEM(Jr, i, 6) = -d2 * rx2;
-            ELEM(Jr, i, 7) = (-d3 * rx2) - (d2 * rx3);
-            ELEM(Jr, i, 8) = -d3 * rx3;
+            float jr[9];
+            jr[0] = (ELEMP(result, 3, 0) * rx1) + (ELEMP(result, 4, 0) * rx2) + (ELEMP(result, 5, 0) * rx3);
+            jr[1] = (ELEMP(result, 4, 0) * rx1) + (ELEMP(result, 6, 0) * rx2) + (ELEMP(result, 7, 0) * rx3);
+            jr[2] = (ELEMP(result, 5, 0) * rx1) + (ELEMP(result, 7, 0) * rx2) + (ELEMP(result, 8, 0) * rx3);
+            jr[3] = -d1 * rx1;
+            jr[4] = (-d2 * rx1) - (d1 * rx2);
+            jr[5] = (-d3 * rx1) - (d1 * rx3);
+            jr[6] = -d2 * rx2;
+            jr[7] = (-d3 * rx2) - (d2 * rx3);
+            jr[8] = -d3 * rx3;
             float t1 = (ELEMP(result, 3, 0) * d1) + (ELEMP(result, 4, 0) * d2) + (ELEMP(result, 5, 0) * d3);
             float t2 = (ELEMP(result, 4, 0) * d1) + (ELEMP(result, 6, 0) * d2) + (ELEMP(result, 7, 0) * d3);
             float t3 = (ELEMP(result, 5, 0) * d1) + (ELEMP(result, 7, 0) * d2) + (ELEMP(result, 8, 0) * d3);
-            ELEM(res, i, 0) = (t1 * t1) + (t2 * t2) + (t3 * t3) - k2;
+            float r = (t1 * t1) + (t2 * t2) + (t3 * t3) - k2;
+
+            if (form == S_GN_NORMAL_EQUATIONS) {
+                /* Accumulate J'J (lower triangle only: Cholesky() reads nothing else) and J'r */
+                for (uint8_t c = 0U; c < 9U; c++) {
+                    ELEM(rhs, c, 0) += jr[c] * r;
+                    for (uint8_t c2 = 0U; c2 <= c; c2++) {
+                        ELEM(lhs, c, c2) += jr[c] * jr[c2];
+                    }
+                }
+            } else {
+                for (uint8_t c = 0U; c < 9U; c++) {
+                    ELEM(lhs, i, c) = jr[c];
+                }
+                ELEM(rhs, i, 0) = r;
+            }
         }
-        if (linSolve(&Jr, &res, &delta) == UTILS_STATUS_ERROR) {
+        buf->used = solveMark;
+        if (solve(&lhs, &rhs, &delta, buf) == UTILS_STATUS_ERROR) {
             return UTILS_STATUS_ERROR;
         }
         matrixSub(result, &delta, result);
@@ -1344,21 +1442,22 @@ static utilsStatus_t s_GaussNewton_Sens_Cal_9_impl(const matrix_t* Data, float k
  * \param[in]       nmax: see GaussNewton_Sens_Cal_6()
  * \param[in]       tol: see GaussNewton_Sens_Cal_6()
  * \param[out]      result: pointer to result matrix object
- * \param[in]       Jr: pre-initialized scratch matrix, size [Data->rows x 6]
- * \param[in]       res: pre-initialized scratch matrix, size [Data->rows x 1]
- * \param[in]       delta: pre-initialized scratch matrix, size [6 x 1]
- * \param[in]       linSolve: pointer to the linear-solve routine to use (dynamic or static variant)
+ * \param[in]       buf: scratch buffer of s_GaussNewton_Sens_Cal_6_scratchBufWords() floats (linear system, delta and solver scratch)
+ * \param[in]       form: S_GN_FULL_JACOBIAN builds Jr [Data->rows x 6] and res; S_GN_NORMAL_EQUATIONS accumulates J'J [6 x 6] and J'r
+ * \param[in]       solve: buffer-based solver matching form (s_LinSolveQR_impl or s_LinSolveCholesky_impl)
  *
  * \return          utilsStatus_t as returned by GaussNewton_Sens_Cal_6()
  */
 static utilsStatus_t s_GaussNewton_Sens_Cal_6_impl(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result,
-                                                   matrixBuffer_t* buf, s_linSolveQR_fn linSolve) {
-    matrix_t Jr;
-    matrix_t res;
+                                                   matrixBuffer_t* buf, s_gnForm_t form, s_linSolveBuf_fn solve) {
+    const uint8_t sysRows = (form == S_GN_NORMAL_EQUATIONS) ? 6U : Data->rows;
+    matrix_t lhs; /* Jr [Data->rows x 6], or J'J [6 x 6] */
+    matrix_t rhs; /* res [Data->rows x 1], or J'r [6 x 1] */
     matrix_t delta;
-    matrixInitInBuffer(&Jr, buf, Data->rows, 6);
-    matrixInitInBuffer(&res, buf, Data->rows, 1);
+    matrixInitInBuffer(&lhs, buf, sysRows, 6);
+    matrixInitInBuffer(&rhs, buf, sysRows, 1);
     matrixInitInBuffer(&delta, buf, 6, 1);
+    const uint32_t solveMark = buf->used; /* the solver scratch is carved from here at every iteration */
 
     float k2;
     if ((Data->rows < 6U) || (Data->cols != 3U)) {
@@ -1403,22 +1502,43 @@ static utilsStatus_t s_GaussNewton_Sens_Cal_6_impl(const matrix_t* Data, float k
 
     /* Perform best-fit algorithm */
     for (uint16_t n_iter = 0; n_iter < nmax; n_iter++) {
+        if (form == S_GN_NORMAL_EQUATIONS) {
+            matrixZeros(&lhs);
+            matrixZeros(&rhs);
+        }
         for (uint8_t i = 0; i < Data->rows; i++) {
             float d1 = ELEMP(Data, i, 0) - ELEMP(result, 0, 0);
             float d2 = ELEMP(Data, i, 1) - ELEMP(result, 1, 0);
             float d3 = ELEMP(Data, i, 2) - ELEMP(result, 2, 0);
-            ELEM(Jr, i, 0) = -2.0f * d1 * ELEMP(result, 3, 0) * ELEMP(result, 3, 0);
-            ELEM(Jr, i, 1) = -2.0f * d2 * ELEMP(result, 4, 0) * ELEMP(result, 4, 0);
-            ELEM(Jr, i, 2) = -2.0f * d3 * ELEMP(result, 5, 0) * ELEMP(result, 5, 0);
-            ELEM(Jr, i, 3) = 2 * ELEMP(result, 3, 0) * d1 * d1;
-            ELEM(Jr, i, 4) = 2 * ELEMP(result, 4, 0) * d2 * d2;
-            ELEM(Jr, i, 5) = 2 * ELEMP(result, 5, 0) * d3 * d3;
+            float jr[6];
+            jr[0] = -2.0f * d1 * ELEMP(result, 3, 0) * ELEMP(result, 3, 0);
+            jr[1] = -2.0f * d2 * ELEMP(result, 4, 0) * ELEMP(result, 4, 0);
+            jr[2] = -2.0f * d3 * ELEMP(result, 5, 0) * ELEMP(result, 5, 0);
+            jr[3] = 2 * ELEMP(result, 3, 0) * d1 * d1;
+            jr[4] = 2 * ELEMP(result, 4, 0) * d2 * d2;
+            jr[5] = 2 * ELEMP(result, 5, 0) * d3 * d3;
             float t1 = ELEMP(result, 3, 0) * d1;
             float t2 = ELEMP(result, 4, 0) * d2;
             float t3 = ELEMP(result, 5, 0) * d3;
-            ELEM(res, i, 0) = (t1 * t1) + (t2 * t2) + (t3 * t3) - k2;
+            float r = (t1 * t1) + (t2 * t2) + (t3 * t3) - k2;
+
+            if (form == S_GN_NORMAL_EQUATIONS) {
+                /* Accumulate J'J (lower triangle only: Cholesky() reads nothing else) and J'r */
+                for (uint8_t c = 0U; c < 6U; c++) {
+                    ELEM(rhs, c, 0) += jr[c] * r;
+                    for (uint8_t c2 = 0U; c2 <= c; c2++) {
+                        ELEM(lhs, c, c2) += jr[c] * jr[c2];
+                    }
+                }
+            } else {
+                for (uint8_t c = 0U; c < 6U; c++) {
+                    ELEM(lhs, i, c) = jr[c];
+                }
+                ELEM(rhs, i, 0) = r;
+            }
         }
-        if (linSolve(&Jr, &res, &delta) == UTILS_STATUS_ERROR) {
+        buf->used = solveMark;
+        if (solve(&lhs, &rhs, &delta, buf) == UTILS_STATUS_ERROR) {
             return UTILS_STATUS_ERROR;
         }
         matrixSub(result, &delta, result);

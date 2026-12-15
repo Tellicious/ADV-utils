@@ -274,6 +274,39 @@ utilsStatus_t DARE(const matrix_t* A, const matrix_t* B, const matrix_t* Q, cons
 utilsStatus_t GaussNewton_Sens_Cal_9(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
 
 /**
+ * \brief           Gauss-Newton sensor calibration with 9 parameters via the normal equations (Cholesky)
+ *
+ * \note            Same model, inputs and outputs as GaussNewton_Sens_Cal_9(). Each step solves the 9 x 9 normal equations (J'J) delta = J'r
+ *                  with Cholesky instead of the full n x 9 system with QR: scratch memory is fixed (270 floats) instead of growing
+ *                  with the square of the number of samples, and QR is not linked unless used elsewhere. Degenerate data (samples
+ *                  not spanning enough directions) returns UTILS_STATUS_ERROR
+ *
+ * \attention       Approximates Data to a sphere of radius k by calculating 6 gains (s) and 3 biases (b), useful to calibrate some sensors (meas_sphere=S*(meas-B) with S symmetric)
+ * \attention       Data has n>=9 rows corresponding to the number of measures and 3 columns corresponding to the 3 axes
+ * \attention       b1=out(0,0);
+ * b2=out(1,0);
+ * b3=out(2,0);
+ * s11=out(3,0);
+ * s12=out(4,0);
+ * s13=out(5,0);
+ * s22=out(6,0);
+ * s23=out(7,0);
+ * s33=out(8,0);
+ *
+ * \param[in]       Data: pointer to raw data matrix object Data
+ * \param[in]       k: radius of sphere to be approximated. If 0, it is calculated automatically
+ * \param[in]       X0: pointer to starting vector X0 (usually [0 0 0 1 0 0 1 0 1]). If NULL it is calculated automatically
+ * \param[in]       nmax: maximum number of iterations (200 is generally fine, even if it usually converges within 10 iterations)
+ * \param[in]       tol: stopping tolerance (1e-6 is generally fine)
+ * \param[out]      result: pointer to result matrix object S
+ *
+ * \retval          UTILS_STATUS_SUCCESS success
+ * \retval          UTILS_STATUS_TIMEOUT nmax is reached
+ * \retval          UTILS_STATUS_ERROR errors
+ */
+utilsStatus_t GaussNewton_Sens_Cal_9_Normal(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
+
+/**
  * \brief           Gauss-Newton sensor calibration with 6 parameters
  * 
  * \attention       Approximates Data to a sphere of radius k by calculating 3 gains (s) and 3 biases (b), useful to calibrate some sensors (meas_sphere=S*(meas-B) with S symmetric)
@@ -297,6 +330,36 @@ utilsStatus_t GaussNewton_Sens_Cal_9(const matrix_t* Data, float k, const matrix
  * \retval          UTILS_STATUS_ERROR errors
  */
 utilsStatus_t GaussNewton_Sens_Cal_6(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
+
+/**
+ * \brief           Gauss-Newton sensor calibration with 6 parameters via the normal equations (Cholesky)
+ *
+ * \note            Same model, inputs and outputs as GaussNewton_Sens_Cal_6(). Each step solves the 6 x 6 normal equations (J'J) delta = J'r
+ *                  with Cholesky instead of the full n x 6 system with QR: scratch memory is fixed (126 floats) instead of growing
+ *                  with the square of the number of samples, and QR is not linked unless used elsewhere. Degenerate data (samples
+ *                  not spanning enough directions) returns UTILS_STATUS_ERROR
+ *
+ * \attention       Approximates Data to a sphere of radius k by calculating 3 gains (s) and 3 biases (b), useful to calibrate some sensors (meas_sphere=S*(meas-B) with S diagonal)
+ * \attention       Data has n>=6 rows corresponding to the number of measures and 3 columns corresponding to the 3 axes
+ * \attention       b1=out(0,0);
+ * b2=out(1,0);
+ * b3=out(2,0);
+ * s11=out(3,0);
+ * s22=out(4,0);
+ * s33=out(5,0);
+ *
+ * \param[in]       Data: pointer to raw data matrix object Data
+ * \param[in]       k: radius of sphere to be approximated. If 0, it is calculated automatically
+ * \param[in]       X0: pointer to starting vector X0 (usually [0 0 0 1 1 1]). If NULL it is calculated automatically
+ * \param[in]       nmax: maximum number of iterations (200 is generally fine, even if it usually converges within 10 iterations)
+ * \param[in]       tol: stopping tolerance (1e-6 is generally fine)
+ * \param[out]      result: pointer to result matrix object S
+ *
+ * \retval          UTILS_STATUS_SUCCESS success
+ * \retval          UTILS_STATUS_TIMEOUT nmax is reached
+ * \retval          UTILS_STATUS_ERROR errors
+ */
+utilsStatus_t GaussNewton_Sens_Cal_6_Normal(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
 
 #endif /* ADVUTILS_USE_DYNAMIC_ALLOCATION */
 
@@ -432,6 +495,39 @@ utilsStatus_t DAREStatic(const matrix_t* A, const matrix_t* B, const matrix_t* Q
 utilsStatus_t GaussNewton_Sens_Cal_9Static(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
 
 /**
+ * \brief           Gauss-Newton sensor calibration with 9 parameters via the normal equations (Cholesky) and static allocation
+ *
+ * \note            Same model, inputs and outputs as GaussNewton_Sens_Cal_9Static(). Each step solves the 9 x 9 normal equations (J'J) delta = J'r
+ *                  with Cholesky instead of the full n x 9 system with QR: scratch memory is fixed (270 floats) instead of growing
+ *                  with the square of the number of samples, and QR is not linked unless used elsewhere. Degenerate data (samples
+ *                  not spanning enough directions) returns UTILS_STATUS_ERROR
+ *
+ * \attention       Approximates Data to a sphere of radius k by calculating 6 gains (s) and 3 biases (b), useful to calibrate some sensors (meas_sphere=S*(meas-B) with S symmetric)
+ * \attention       Data has n>=9 rows corresponding to the number of measures and 3 columns corresponding to the 3 axes
+ * \attention       b1=out(0,0);
+ * b2=out(1,0);
+ * b3=out(2,0);
+ * s11=out(3,0);
+ * s12=out(4,0);
+ * s13=out(5,0);
+ * s22=out(6,0);
+ * s23=out(7,0);
+ * s33=out(8,0);
+ *
+ * \param[in]       Data: pointer to raw data matrix object Data
+ * \param[in]       k: radius of sphere to be approximated. If 0, it is calculated automatically
+ * \param[in]       X0: pointer to starting vector X0 (usually [0 0 0 1 0 0 1 0 1]). If NULL it is calculated automatically
+ * \param[in]       nmax: maximum number of iterations (200 is generally fine, even if it usually converges within 10 iterations)
+ * \param[in]       tol: stopping tolerance (1e-6 is generally fine)
+ * \param[out]      result: pointer to result matrix object S
+ *
+ * \retval          UTILS_STATUS_SUCCESS success
+ * \retval          UTILS_STATUS_TIMEOUT nmax is reached
+ * \retval          UTILS_STATUS_ERROR errors
+ */
+utilsStatus_t GaussNewton_Sens_Cal_9_NormalStatic(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
+
+/**
  * \brief           Gauss-Newton sensor calibration with 6 parameters and static allocation
  * 
  * \attention       Approximates Data to a sphere of radius k by calculating 3 gains (s) and 3 biases (b), useful to calibrate some sensors (meas_sphere=S*(meas-B) with S symmetric)
@@ -455,6 +551,36 @@ utilsStatus_t GaussNewton_Sens_Cal_9Static(const matrix_t* Data, float k, const 
  * \retval          UTILS_STATUS_ERROR errors
  */
 utilsStatus_t GaussNewton_Sens_Cal_6Static(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
+
+/**
+ * \brief           Gauss-Newton sensor calibration with 6 parameters via the normal equations (Cholesky) and static allocation
+ *
+ * \note            Same model, inputs and outputs as GaussNewton_Sens_Cal_6Static(). Each step solves the 6 x 6 normal equations (J'J) delta = J'r
+ *                  with Cholesky instead of the full n x 6 system with QR: scratch memory is fixed (126 floats) instead of growing
+ *                  with the square of the number of samples, and QR is not linked unless used elsewhere. Degenerate data (samples
+ *                  not spanning enough directions) returns UTILS_STATUS_ERROR
+ *
+ * \attention       Approximates Data to a sphere of radius k by calculating 3 gains (s) and 3 biases (b), useful to calibrate some sensors (meas_sphere=S*(meas-B) with S diagonal)
+ * \attention       Data has n>=6 rows corresponding to the number of measures and 3 columns corresponding to the 3 axes
+ * \attention       b1=out(0,0);
+ * b2=out(1,0);
+ * b3=out(2,0);
+ * s11=out(3,0);
+ * s22=out(4,0);
+ * s33=out(5,0);
+ *
+ * \param[in]       Data: pointer to raw data matrix object Data
+ * \param[in]       k: radius of sphere to be approximated. If 0, it is calculated automatically
+ * \param[in]       X0: pointer to starting vector X0 (usually [0 0 0 1 1 1]). If NULL it is calculated automatically
+ * \param[in]       nmax: maximum number of iterations (200 is generally fine, even if it usually converges within 10 iterations)
+ * \param[in]       tol: stopping tolerance (1e-6 is generally fine)
+ * \param[out]      result: pointer to result matrix object S
+ *
+ * \retval          UTILS_STATUS_SUCCESS success
+ * \retval          UTILS_STATUS_TIMEOUT nmax is reached
+ * \retval          UTILS_STATUS_ERROR errors
+ */
+utilsStatus_t GaussNewton_Sens_Cal_6_NormalStatic(const matrix_t* Data, float k, const matrix_t* X0, uint16_t nmax, float tol, matrix_t* result);
 
 /**
  * \brief           Solve AX = B using economy Householder QR (least-squares when rows > cols) with static memory allocation
