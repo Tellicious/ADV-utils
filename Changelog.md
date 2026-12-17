@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.29.0
+
+**New features:**
+- `numMethods`:
+  - Added `GaussNewton_Sens_Cal_9_Normal` / `GaussNewton_Sens_Cal_9_NormalStatic` normal-equations variants for Cholesky-based 9-parameter calibration
+  - Added `GaussNewton_Sens_Cal_6_Normal` / `GaussNewton_Sens_Cal_6_NormalStatic` normal-equations variants for Cholesky-based 6-parameter calibration
+- `matrix`:
+  - Added `matrixInversed_SPD2x2` / `matrixInversed_SPD3x3` for closed-form symmetric positive-definite inverses
+
 ## v1.28.3
 
 **Improvements:**
